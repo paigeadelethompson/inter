@@ -10,7 +10,7 @@ def font(name, size):
     return ImageFont.truetype(os.path.join(DIST, name), size,
                               layout_engine=ImageFont.Layout.RAQM)
 
-W, H = 1500, 2780
+W, H = 1500, 3100
 img = Image.new("RGB", (W, H), "white")
 d = ImageDraw.Draw(img)
 x, y = 60, 40
@@ -66,15 +66,33 @@ for row in [
     "┌────────┬────────┐  ╔════════╦════════╗  ╭────────╮",
     "│ Inter  │  Mono  │  ║ box    ║ tiling ║  │ arcs   │",
     "├────────┼────────┤  ╠════════╬════════╣  ├────────┤",
-    "│ ━━━┳━━━┿━━━┓    │  ║        ║        ║  │        │",
-    "└────┴────┴───┘    ╝  ╚════════╩════════╝  ╰────────╯",
+    "│        │        │  ║        ║        ║  │        │",
+    "└────────┴────────┘  ╚════════╩════════╝  ╰────────╯",
+    "┏━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┓",
+    "┃ heavy          ┃ box            ┃ tiling         ┃",
+    "┣━━━━━━━━━━━━━━━━╋━━━━━━━━━━━━━━━━╋━━━━━━━━━━━━━━━━┫",
+    "┃                ┃                ┃                ┃",
+    "┗━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━┛",
     "▁▂▃▄▅▆▇█ █▉▊▋▌▍▎▏ ░▒▓█ ▖▗▘▝▚▞ ▀▄▌▐",
     "⠁⠂⠄⡀⢀⠠⠐⠈ ⠿⣿ ⠓⠑⠇⠇⠕ ⠺⠕⠗⠇⠙",
     "←↑→↓↔↕↖↗↘↙ ±×÷≠≤≥∞√∑∏∫∂∆ ●○■□▲△▶▷★☆♥✓✗",
     "🬀🬂🬃🬄🬅🬆🬇🬈🬉🬊🬋🬌🬍🬎🬏 🭀🭁🭂🭃🭄🭅🭆🭇",
     "🬐🬑🬒🬓🬔🬕🬖🬗🬘🬙🬚🬛🬜🬝🬞🬟 🯰🯱🯲🯳🯴🯵🯶🯷🯸🯹",
 ]:
-    line(row, font("InterMono-Regular.ttf", 40), 48 if row[0] in "┌│├└" else 62)
+    # box rows at 48px pitch (line height is 48.398px at 40px font;
+    # fractional pitch leaves 1px seams on verticals when rounded)
+    if row[0] in "┌│├└┏┃┣┗":
+        assert len(row) == 52, (len(row), row)
+    line(row, font("InterMono-Regular.ttf", 40),
+         48 if row[0] in "┌│├└┏┃┣┗" else 62)
 
 img.save(os.path.join(ROOT, "mono", "specimen.png"))
 print("wrote specimen.png", img.size)
+img.crop((0, 0, 1500, 820)).save(os.path.join(ROOT, "mono", "specimen-letters-zoom.png"))
+zoom = Image.new("RGB", (1500, 760), "white")
+zd = ImageDraw.Draw(zoom)
+for i, name in enumerate(["InterMono-Regular.ttf", "InterMono-Bold.ttf",
+                          "InterMono-Italic.ttf"]):
+    zd.text((40, 10 + i * 250), "@ @% mW t f j",
+            font=font(name, 240), fill="black")
+zoom.save(os.path.join(ROOT, "mono", "specimen-at-zoom.png"))

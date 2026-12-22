@@ -16,27 +16,35 @@ Start-over build, 2026-12-21. Earlier transform attempts were discarded.
 
 Outputs Regular / Bold / Italic / Bold Italic, TTF + WOFF2, for both
 **Inter Mono** and **Inter** (proportional, with the new alternates below).
-Bold is interpolated Regular→Black at wght 670, Inter's own Bold location.
+Proportional Bold is wght 670, Inter's own Bold location; Inter Mono
+Regular/Bold are interpolated heavier (wght ~480 / ~730) for terminal
+presence.
 
 ## Mono design
 
-- Cell 1280 units at 2048 UPM (0.625em — wider than a typical mono cell
-  because Inter's forms are wide; 0.6em crushes m/W/@).
-- Glyphs that fit keep their Inter outlines untouched, centred.
+- Cell 1229 units at 2048 UPM (0.6em).
+- Narrow/medium letters expand horizontally toward a common outline
+  width (~1000 lower, ~1040 upper, capped) so they fill the cell with
+  even sidebearings instead of floating in it.
 - Wide glyphs: horizontal remap with stem columns preserved exactly and
   counters compressed (column-ink profile). No blanket condensing.
 - W/w redrawn as four diagonal strokes at Inter height/stem weight,
   flat bottom vertices and middle peak (diagonals cannot be remapped
   without thinning; two-V version gave spiky crowns).
-- t/f crossbars widened to fill the cell, r shoulder widened, i/j dots
-  enlarged. I/l use Inter's own disambiguation forms by default
+- t/f/j redrawn with mono mechanics (off-centre stem, balanced
+  crossbar, curved t tail, f top terminal, j dot over stem with
+  hooked descender); W/w middle peak lowered so counters stay open;
+  @ is a compact ring with readable inner single-story a and tail
+  sweep, modelled on Berkeley Mono's approach in Inter stem weight
+  (not Berkeley outlines). r shoulder widened, i dot enlarged.
+  I/l use Inter's own disambiguation forms by default
   (serifed `I.1`, tailed `l.ss02` — Inter's ss02/cv05/cv08), so
   I/l/1 are distinct in Inter's design language.
 - Box arcs are proper filleted corners tangent to both arms.
   Braille dots enlarged to standard cell proportions. Segmented
   digits (1FBF0–1FBF9) are gapped seven-segment polygons.
   Kerning/cpsp/dlig/calt removed; fixed-pitch + PANOSE mono set.
-- Every glyph advance is 1280 except combining marks (0).
+- Every glyph advance is 1229 except combining marks (0).
 
 ## Seven / zero stylings (both Inter and Inter Mono)
 

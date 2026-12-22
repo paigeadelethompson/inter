@@ -6,14 +6,15 @@ Inter letterforms, Inter terminals, Inter weight, on a fixed advance.
 It is not styled after any other monospace font.
 
 Method (fresh start, 2026-12-21):
-  * Masters are the opsz=14 Roman/Italic Glyphs packages; Bold is
-    interpolated between the Regular and Black masters at wght 670,
-    matching Inter's own Bold instance location.
-  * Every glyph is fitted to a 1280-unit cell (0.625em at 2048 UPM --
-    wider than a typical mono cell because Inter's forms are wide;
-    a 0.6em cell would crush m/W/@).
-  * Glyphs that already fit keep their outlines untouched and are
-    centred in the cell.
+  * Masters are the opsz=14 Roman/Italic Glyphs packages. Proportional
+    Inter keeps its own Regular/Bold (wght 670) locations; Inter Mono
+    Regular/Bold are interpolated heavier (wght ~480 / ~730) because
+    mono text at terminal sizes needs more presence than Inter Regular.
+  * Every glyph is fitted to a 1229-unit cell (0.6em at 2048 UPM).
+  * Narrow/medium letters are expanded horizontally toward a common
+    outline width (~1020 lower, ~1060 upper) so they fill the cell
+    with even sidebearings instead of floating in it; expansion is
+    capped so stems/counters stay Inter-like.
   * Wide glyphs are remapped horizontally with a column-ink profile:
     stem columns keep their width, counter/empty columns compress.
     No blanket horizontal condensing.
@@ -50,8 +51,8 @@ from booleanOperations import BooleanOperationManager  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, "mono", "dist")
-CELL = 1280          # advance for every glyph, 0.625em
-MAXW = 1150          # max outline width inside the cell
+CELL = 1229          # advance for every glyph, 0.6em
+MAXW = 1120          # max outline width inside the cell
 BOLD_T = (670 - 400) / (900 - 400)
 
 
@@ -268,12 +269,12 @@ def redraw_W(g, stem, height, shear=0.0):
     (middle peak at full height). Stroke thickness is Inter's stem
     weight measured perpendicular to the diagonal. Not two V's --
     that gave spiky crowns."""
-    inset = 150 if shear else 65
+    inset = 110 if shear else 20
     tl, tr = inset + 95, CELL - inset - 95
     bl, br = CELL * 0.3125, CELL * 0.6875
     mid = CELL / 2
-    t = stem * 0.88
-    path = [(tl, height), (bl, 0), (mid, height), (br, 0), (tr, height)]
+    t = stem * 0.82
+    path = [(tl, height), (bl, 0), (mid, height*0.74), (br, 0), (tr, height)]
     g.clearContours()
     for (x0, y0), (x1, y1) in zip(path, path[1:]):
         dx, dy = x1 - x0, y1 - y0
@@ -483,6 +484,181 @@ def enlarge_dot(g, factor=1.22):
                 p.y = cy + (p.y-cy)*factor
 
 
+def expand_to(g, target, max_sx):
+    """Horizontally expand outline toward target width (capped)."""
+    b = glyph_bounds(g)
+    if not b:
+        return
+    w = b[2] - b[0]
+    if w <= 0 or w >= target:
+        return
+    sx = min(max_sx, target / w)
+    if sx > 1.001:
+        scale_glyph(g, sx, 1.0, (b[0] + b[2]) / 2)
+
+
+def scale_contours_x(g, sx, ylo=-10000, yhi=10000):
+    """Scale only contours whose centre y is in [ylo, yhi] (i/j stems)."""
+    b = glyph_bounds(g)
+    if not b:
+        return
+    cx = (b[0] + b[2]) / 2
+    for c in g.contours:
+        ys = [p.y for p in c.points]
+        if ylo <= (min(ys) + max(ys)) / 2 <= yhi:
+            xs = [p.x for p in c.points]
+            ccx = (min(xs) + max(xs)) / 2
+            for p in c.points:
+                p.x = ccx + (p.x - ccx) * sx
+
+
+def _shear_pts(pts, shear):
+    return [(x + shear * (y - 550), y) for x, y in pts]
+
+
+def redraw_t(g, stem, shear=0.0):
+    """Mono t mechanics: stem left of centre, crossbar balanced
+    around it, bottom tail curving right (a flat-cut proportional
+    t reads as a broken cross in a cell). Inter stem weight/height."""
+    s = stem
+    cx = 545
+    g.clearContours()
+    # stem + tail as one contour
+    pen = g.getPen()
+    pts = [(cx - s/2, 0), (cx - s/2, 1260), (cx + s/2, 1260),
+           (cx + s/2, 300)]
+    pen.moveTo(_shear_pts([pts[0]], shear)[0])
+    for pt in _shear_pts(pts[1:], shear):
+        pen.lineTo(pt)
+    # outer tail curve to the tip, back along the bottom
+    c = _shear_pts([(cx + s/2, 120), (760, 0), (930, 150),
+                    (800, 0), (cx + s/2, 0)], shear)
+    pen.curveTo(c[0], c[1], c[2])
+    pen.curveTo(c[3], (c[4][0], 0), c[4])
+    pen.closePath()
+    # crossbar
+    # winding must match stem contour or overlap cancels (nonzero fill)
+    add_polygon(g, _shear_pts(
+        [(215, 905), (215, 905 + s*0.8), (925, 905 + s*0.8),
+         (925, 905)], shear))
+
+
+def redraw_f(g, stem, shear=0.0):
+    """Mono f: stem left of centre, top terminal curving right,
+    crossbar projecting right from the stem."""
+    s = stem
+    cx = 500
+    g.clearContours()
+    pen = g.getPen()
+    # stem with hooked top
+    start = (cx - s/2, 0)
+    pen.moveTo(_shear_pts([start], shear)[0])
+    for pt in _shear_pts([(cx - s/2, 1280)], shear):
+        pen.lineTo(pt)
+    c = _shear_pts([(cx - s/2, 1420), (cx + 120, 1490),
+                    (cx + 430, 1490)], shear)
+    pen.curveTo(c[0], c[1], c[2])
+    for pt in _shear_pts([(cx + 430, 1490 - s*0.85),
+                          (cx + s/2, 1490 - s*0.85),
+                          (cx + s/2, 0)], shear):
+        pen.lineTo(pt)
+    pen.closePath()
+    add_polygon(g, _shear_pts(
+        [(cx - s/2, 905), (cx - s/2, 905 + s*0.8),
+         (925, 905 + s*0.8), (925, 905)], shear))
+
+
+def redraw_j(g, stem, shear=0.0):
+    """Mono j: dot centred over the stem, stem right of centre,
+    descender hooking left with a terminal."""
+    s = stem
+    cx = 700
+    g.clearContours()
+    pen = g.getPen()
+    pen.moveTo(_shear_pts([(cx - s/2, 1118)], shear)[0])
+    for pt in _shear_pts([(cx + s/2, 1118), (cx + s/2, -260)], shear):
+        pen.lineTo(pt)
+    c = _shear_pts([(cx + s/2, -430), (540, -540), (330, -460),
+                    (290, -260), (290 + s*0.85, -260),
+                    (440, -380), (cx - s/2, -300),
+                    (cx - s/2, 1118)], shear)
+    pen.curveTo(c[0], c[1], c[2])
+    pen.lineTo(c[3]); pen.lineTo(c[4])
+    pen.curveTo(c[5], c[6], c[7])
+    pen.closePath()
+    # dot: rounded square, Inter i-dot proportions
+    r = s * 0.62
+    cy = 1385
+    pen = g.getPen()
+    k = 0.5523 * r
+    dot = [(cx + r, cy), (cx + r, cy + k), (cx + k, cy + r),
+           (cx, cy + r), (cx - k, cy + r), (cx - r, cy + k),
+           (cx - r, cy), (cx - r, cy - k), (cx - k, cy - r),
+           (cx, cy - r), (cx + k, cy - r), (cx + r, cy - k),
+           (cx + r, cy)]
+    dot = _shear_pts(dot, shear)
+    pen.moveTo(dot[0])
+    pen.curveTo(dot[1], dot[2], dot[3])
+    pen.curveTo(dot[4], dot[5], dot[6])
+    pen.curveTo(dot[7], dot[8], dot[9])
+    pen.curveTo(dot[10], dot[11], dot[12])
+    pen.closePath()
+
+
+def _ellipse_contour(g, cx, cy, rx, ry, shear=0.0):
+    pen = g.getPen()
+    k = 0.5523
+    pts = [(cx + rx, cy), (cx + rx, cy + k*ry), (cx + k*rx, cy + ry),
+           (cx, cy + ry), (cx - k*rx, cy + ry), (cx - rx, cy + k*ry),
+           (cx - rx, cy), (cx - rx, cy - k*ry), (cx - k*rx, cy - ry),
+           (cx, cy - ry), (cx + k*rx, cy - ry), (cx + rx, cy - k*ry),
+           (cx + rx, cy)]
+    pts = _shear_pts(pts, shear)
+    pen.moveTo(pts[0])
+    for i in (1, 4, 7, 10):
+        pen.curveTo(pts[i], pts[i+1], pts[i+2])
+    pen.closePath()
+
+
+def _ellipse_contour_rev(g, cx, cy, rx, ry, shear=0.0):
+    """Ellipse with opposite winding (hole)."""
+    pen = g.getPen()
+    k = 0.5523
+    pts = [(cx + rx, cy), (cx + rx, cy - k*ry), (cx + k*rx, cy - ry),
+           (cx, cy - ry), (cx - k*rx, cy - ry), (cx - rx, cy - k*ry),
+           (cx - rx, cy), (cx - rx, cy + k*ry), (cx - k*rx, cy + ry),
+           (cx, cy + ry), (cx + k*rx, cy + ry), (cx + rx, cy + k*ry),
+           (cx + rx, cy)]
+    pts = _shear_pts(pts, shear)
+    pen.moveTo(pts[0])
+    for i in (1, 4, 7, 10):
+        pen.curveTo(pts[i], pts[i+1], pts[i+2])
+    pen.closePath()
+
+
+def redraw_at(ufo, g, stem, shear=0.0):
+    """Compact mono @ modelled on Berkeley Mono's approach (not its
+    outlines): outer ring nearly filling the cell, readable inner
+    single-story a, tail sweep at lower right. Inter stem weight.
+    Consistent-winding contours; compile-time overlap removal unions
+    ring/a/tail (boolean union cancelled overlaps here)."""
+    g.clearContours()
+    cx, cy, rx, ry = 600, 640, 540, 640
+    _ellipse_contour(g, cx, cy, rx, ry, shear)
+    _ellipse_contour_rev(g, cx, cy, rx - min(stem*0.78, 155), ry - min(stem*0.78, 155), shear)
+    # inner a bowl
+    _ellipse_contour(g, 500, 600, 310, 350, shear)
+    _ellipse_contour_rev(g, 500, 600, 310 - min(stem*0.8, 145), 350 - min(stem*0.8, 145), shear)
+    # inner a stem (CCW winding to match outer contours)
+    add_polygon(g, _shear_pts(
+        [(735, 250), (735 + min(stem*0.85, 165), 250), (735 + min(stem*0.85, 165), 950),
+         (735, 950)], shear))
+    # tail sweep overlapping ring at lower right
+    add_polygon(g, _shear_pts(
+        [(900, -40), (1070, -20), (1140, 520), (960, 560),
+         (940, 140), (830, 60)], shear))
+
+
 def fit_mono(ufo, shear=0.0):
     stem = stem_width(ufo)  # plain I stem; measure before serifed I.1
     apply_disambiguation(ufo)
@@ -494,26 +670,44 @@ def fit_mono(ufo, shear=0.0):
             redraw_W(g, stem, 1490, shear); g.width = CELL; continue
         if name == "w":
             redraw_W(g, stem, 1118, shear); g.width = CELL; continue
-        if name in ("i", "j"):
-            enlarge_dot(g)
-            if name == "j":
-                for c in g.contours:
-                    for p in c.points:
-                        if p.y < 0 and p.x < 200:
-                            p.x -= 70
-        if name in ("t",):
-            widen_crossbar(g, 900, 1200, 240, 240)
-            for c in g.contours:
-                for p in c.points:
-                    if p.y < 220 and p.x > 400:
-                        p.x += 90
-        elif name in ("f",):
-            widen_crossbar(g, 900, 1200, 100, 270)
+        if name == "t":
+            redraw_t(g, stem, shear); g.width = CELL; continue
+        if name == "f":
+            redraw_f(g, stem, shear); g.width = CELL; continue
+        if name == "j":
+            redraw_j(g, stem, shear); g.width = CELL; continue
+        if name == "at":
+            redraw_at(ufo, g, stem, shear); g.width = CELL; continue
+        if name in ("i",):
+            enlarge_dot(g, 1.15)
+            scale_contours_x(g, 1.2, yhi=1200)  # stem, not dot
+        elif name in ("l", "I"):
+            expand_to(g, 640, 1.35)
+        if False:
+            pass
         elif name in ("r",):
             widen_shoulder(g)
+            expand_to(g, 860, 1.35)
         elif name in ("hyphen", "underscore", "equal", "plus",
                       "endash", "emdash", "minus"):
-            widen_bar(g, 800 if name != "emdash" else MAXW)
+            widen_bar(g, 760 if name != "emdash" else MAXW)
+        elif name in ("parenleft", "parenright", "bracketleft",
+                      "bracketright", "braceleft", "braceright",
+                      "bar", "brokenbar"):
+            expand_to(g, 620, 1.45)
+        elif name in ("period", "comma", "colon", "semicolon",
+                      "exclam", "question", "quotesingle", "quotedbl",
+                      "quoteleft", "quoteright", "quotedblleft",
+                      "quotedblright", "grave", "acute", "dieresis",
+                      "circumflex", "tilde", "macron", "breve",
+                      "dotaccent", "ring", "cedilla", "ogonek",
+                      "asterisk", "dagger", "daggerdbl"):
+            expand_to(g, 560, 1.4)
+        elif name in ("slash", "backslash"):
+            expand_to(g, 760, 1.3)
+        elif name in ("dollar", "cent", "sterling", "yen", "euro",
+                      "currency", "numbersign", "ampersand"):
+            expand_to(g, 980, 1.2)
         b = glyph_bounds(g)
         if b is None:
             g.width = CELL
@@ -524,6 +718,26 @@ def fit_mono(ufo, shear=0.0):
         if uni is not None and (0x2500 <= uni <= 0x259F or 0x2800 <= uni <= 0x28FF or 0x1FB00 <= uni <= 0x1FBFF):
             g.width = CELL
             continue
+        # Letters/digits: expand toward a common outline width so the
+        # cell rhythm is even. Category from unicode where present;
+        # alternates (a.ss01, seven.slashed, zero.invisibleslash...)
+        # inherit their base glyph's class by name.
+        import unicodedata as _ud
+        cat = _ud.category(chr(uni)) if uni is not None else ""
+        base = name.split(".")[0]
+        if w <= MAXW and name not in ("i", "j", "l", "I", "t", "f", "r"):
+            if cat.startswith("L") or (len(base) == 1 and base.isalpha()):
+                if cat in ("Lu", "Lt") or base.isupper():
+                    expand_to(g, 1040, 1.12)
+                else:
+                    expand_to(g, 1000, 1.14)
+            elif cat == "Nd" or base in (
+                    "zero", "one", "two", "three", "four", "five",
+                    "six", "seven", "eight", "nine"):
+                expand_to(g, 980, 1.15)
+            b = glyph_bounds(g)
+            xmin, ymin, xmax, ymax = b
+            w = xmax - xmin
         if w > MAXW:
             if g.width > 1850 and name not in ("m", "M", "at", "percent",
                                               "ampersand", "AE", "ae", "OE", "oe"):
@@ -714,8 +928,8 @@ def _new_glyph(ufo, cp):
 
 def add_box_block_braille(ufo, bold):
     import unicodedata
-    light = 215 if bold else 150
-    heavy = 380 if bold else 300
+    light = 230 if bold else 165
+    heavy = 400 if bold else 320
     # --- Box Drawing U+2500-257F
     for cp in range(0x2500, 0x2580):
         g = _new_glyph(ufo, cp)
@@ -900,7 +1114,7 @@ def _clip_to_polygon(g, pts):
 
 def add_legacy_computing(ufo, bold):
     import unicodedata
-    light = 215 if bold else 150
+    light = 230 if bold else 165
     H = ASC - DESC
     # sextants 1FB00-1FB3B: 1 UL, 2 UR, 3 ML, 4 MR, 5 LL, 6 LR
     cells = {"1": (0, 2), "2": (1, 2), "3": (0, 1),
@@ -1146,6 +1360,11 @@ def build():
         regular, black = masters[italic]
         base = interpolate(regular, black) if bold else copy.deepcopy(regular)
         decompose(base)
+        # Mono is interpolated heavier than proportional Inter:
+        # Regular wght ~480, Bold wght ~730 (t along Regular->Black).
+        mono_base = interpolate(regular, black,
+                                t=0.66 if bold else 0.16)
+        decompose(mono_base)
         shear = math.tan(math.radians(10)) if italic else 0.0
 
         # --- proportional Inter + seven/zero stylings
@@ -1156,7 +1375,7 @@ def build():
         save_font(prop, "Inter-" + style.replace(" ", ""))
 
         # --- Inter Mono
-        mono = copy.deepcopy(base)
+        mono = copy.deepcopy(mono_base)
         add_alternates(mono, shear)
         add_box_block_braille(mono, bold)
         add_legacy_computing(mono, bold)
