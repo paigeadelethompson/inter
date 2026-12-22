@@ -34,9 +34,8 @@ presence.
 - t/f/j redrawn with mono mechanics (off-centre stem, balanced
   crossbar, curved t tail, f top terminal, j dot over stem with
   hooked descender); W/w middle peak lowered so counters stay open;
-  @ is a compact ring with readable inner single-story a and tail
-  sweep, modelled on Berkeley Mono's approach in Inter stem weight
-  (not Berkeley outlines). r shoulder widened, i dot enlarged.
+  @ is Inter's own @ fitted to the cell by the wide-glyph remap.
+  r shoulder widened, i dot enlarged.
   I/l use Inter's own disambiguation forms by default
   (serifed `I.1`, tailed `l.ss02` — Inter's ss02/cv05/cv08), so
   I/l/1 are distinct in Inter's design language.
