@@ -25,10 +25,17 @@ Bold is interpolated Regular→Black at wght 670, Inter's own Bold location.
 - Glyphs that fit keep their Inter outlines untouched, centred.
 - Wide glyphs: horizontal remap with stem columns preserved exactly and
   counters compressed (column-ink profile). No blanket condensing.
-- W/w redrawn as two overlapping V strokes at Inter height/stem weight
-  (diagonals cannot be remapped without thinning). Italic W/w remapped.
-- t/f crossbars widened, r shoulder widened. i/l/j/I keep Inter's plain
-  forms. Kerning/cpsp/dlig/calt removed; fixed-pitch + PANOSE mono set.
+- W/w redrawn as four diagonal strokes at Inter height/stem weight,
+  flat bottom vertices and middle peak (diagonals cannot be remapped
+  without thinning; two-V version gave spiky crowns).
+- t/f crossbars widened to fill the cell, r shoulder widened, i/j dots
+  enlarged. I/l use Inter's own disambiguation forms by default
+  (serifed `I.1`, tailed `l.ss02` — Inter's ss02/cv05/cv08), so
+  I/l/1 are distinct in Inter's design language.
+- Box arcs are proper filleted corners tangent to both arms.
+  Braille dots enlarged to standard cell proportions. Segmented
+  digits (1FBF0–1FBF9) are gapped seven-segment polygons.
+  Kerning/cpsp/dlig/calt removed; fixed-pitch + PANOSE mono set.
 - Every glyph advance is 1280 except combining marks (0).
 
 ## Seven / zero stylings (both Inter and Inter Mono)
@@ -37,7 +44,7 @@ Bold is interpolated Regular→Black at wght 670, Inter's own Bold location.
 |---|---|
 | `cv17` | slashed seven |
 | `zero` | visible ink-slash zero (Inter's existing feature; **default in Inter Mono**) |
-| `cv18` | invisible-slash zero (slash as negative space) |
+| `cv18` | invisible-slash zero: exact boolean inverse of the visible slash (same angle/position/width, negative space instead of ink) |
 | `cv19` | plain zero (Inter Mono only) |
 
 ## Unicode coverage (Inter Mono)

@@ -10,7 +10,7 @@ def font(name, size):
     return ImageFont.truetype(os.path.join(DIST, name), size,
                               layout_engine=ImageFont.Layout.RAQM)
 
-W, H = 1500, 2400
+W, H = 1500, 2780
 img = Image.new("RGB", (W, H), "white")
 d = ImageDraw.Draw(img)
 x, y = 60, 40
@@ -47,6 +47,19 @@ for label, fname, feats in rows:
     d.text((x, y), label, font=font("InterMono-Regular.ttf", 40), fill="black")
     d.text((x + 640, y), "7 0", font=font(fname, 56), fill="black", features=feats)
     y += 68
+
+line("Zero: visible slash vs invisible (same slash, negative space)",
+     font("InterMono-Bold.ttf", 36), 60)
+for i, (label, fname, feats) in enumerate([
+        ("Inter visible", "Inter-Regular.ttf", ["zero"]),
+        ("Inter invis.", "Inter-Regular.ttf", ["cv18"]),
+        ("Mono visible", "InterMono-Regular.ttf", ["zero"]),
+        ("Mono invis.", "InterMono-Regular.ttf", ["cv18"])]):
+    d.text((x + i*360, y), "0", font=font(fname, 200), fill="black",
+           features=feats)
+    d.text((x + i*360, y + 245), label,
+           font=font("InterMono-Regular.ttf", 32), fill="black")
+y += 320
 
 line("Box drawing / blocks / braille", font("InterMono-Bold.ttf", 44), 76)
 for row in [

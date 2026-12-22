@@ -17,12 +17,16 @@ Method (fresh start, 2026-12-21):
   * Wide glyphs are remapped horizontally with a column-ink profile:
     stem columns keep their width, counter/empty columns compress.
     No blanket horizontal condensing.
-  * W/w are redrawn as clean polygons at Inter cap/x height with
-    Inter stem weight, because diagonal strokes cannot be remapped
-    without thinning.
+  * W/w are redrawn as four diagonal strokes at Inter cap/x height
+    and stem weight, flat bottom vertices and middle peak, because
+    diagonal strokes cannot be remapped without thinning.
   * Narrow glyphs get small Inter-language adjustments: t and f
-    crossbars widened, r shoulder widened. i/l/j/I keep Inter's plain
-    forms (distinguished by dot/height/flag, as in Inter itself).
+    crossbars widened to fill the cell, r shoulder widened, i/j dots
+    enlarged. I/l use Inter's own disambiguation forms by default
+    (serifed I.1, tailed l.ss02 -- ss02/cv05/cv08 in Inter).
+  * Invisible-slash zero is the exact boolean inverse of Inter's
+    visible slash zero: same slash angle/position/width, negative
+    space instead of ink.
   * Box/block glyphs fill the cell edge to edge.
   * Seven/zero stylings in BOTH Inter and Inter Mono:
       cv17  slashed seven
@@ -240,26 +244,56 @@ def scale_glyph(g, sx, sy, cx, cy=0):
 
 
 # ---------------------------------------------------------------- redraws
+def _clip_y(poly, lo, hi):
+    def clip(poly, inside, inter):
+        out = []
+        for a, b in zip(poly, poly[1:] + poly[:1]):
+            if inside(b):
+                if not inside(a):
+                    out.append(inter(a, b))
+                out.append(b)
+            elif inside(a):
+                out.append(inter(a, b))
+        return out
+    poly = clip(poly, lambda q: q[1] >= lo,
+                lambda a, b: (a[0] + (b[0]-a[0])*(lo-a[1])/(b[1]-a[1]), lo))
+    poly = clip(poly, lambda q: q[1] <= hi,
+                lambda a, b: (a[0] + (b[0]-a[0])*(hi-a[1])/(b[1]-a[1]), hi))
+    return poly
+
+
 def redraw_W(g, stem, height, shear=0.0):
-    """W as two overlapping V strokes at Inter height/stem weight."""
-    width = MAXW - (260 if shear else 0)
-    pad = (CELL - width) / 2
-    topw = stem * 1.30
-    mid_y = height * 0.76
-    inner_b = height * 0.20
-    # left V: outer TL -> bottom -> mid top -> mid inner -> inner bottom -> inner TL
-    left = [(pad, height), (pad + width * 0.27, 0), (pad + width * 0.54, mid_y),
-            (pad + width * 0.54 - topw * 0.92, mid_y),
-            (pad + width * 0.27, inner_b), (pad + topw, height)]
-    right = [(CELL - x, y) for x, y in reversed(left)]
+    """Inter W fitted to the cell: four diagonal strokes meeting at
+    flat bottom vertices and a flat middle peak, as in Inter's own W
+    (middle peak at full height). Stroke thickness is Inter's stem
+    weight measured perpendicular to the diagonal. Not two V's --
+    that gave spiky crowns."""
+    inset = 150 if shear else 65
+    tl, tr = inset + 95, CELL - inset - 95
+    bl, br = CELL * 0.3125, CELL * 0.6875
+    mid = CELL / 2
+    t = stem * 0.88
+    path = [(tl, height), (bl, 0), (mid, height), (br, 0), (tr, height)]
     g.clearContours()
-    for pts in (left, right):
+    for (x0, y0), (x1, y1) in zip(path, path[1:]):
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        nx, ny = -dy / length * t / 2, dx / length * t / 2
+        poly = [(x0+nx, y0+ny), (x1+nx, y1+ny),
+                (x1-nx, y1-ny), (x0-nx, y0-ny)]
+        poly = _clip_y(poly, 0, height)
+        # consistent winding for every stroke, else overlapping
+        # contours cancel under nonzero fill
+        area = sum(x0*y1 - x1*y0 for (x0, y0), (x1, y1)
+                   in zip(poly, poly[1:] + poly[:1]))
+        if area > 0:
+            poly.reverse()
         if shear:
-            pts = [(x + shear * (y - height / 2), y) for x, y in pts]
+            poly = [(x + shear * (y - height/2), y) for x, y in poly]
         pen = g.getPen()
-        pen.moveTo(pts[0])
-        for p in pts[1:]:
-            pen.lineTo(p)
+        pen.moveTo(poly[0])
+        for pt in poly[1:]:
+            pen.lineTo(pt)
         pen.closePath()
 
 
@@ -332,9 +366,17 @@ def add_polygon(g, pts):
 
 
 def stem_width(ufo):
-    g = ufo["I"]
-    b = glyph_bounds(g)
-    return (b[2] - b[0]) if b else 190
+    """Vertical stem thickness, measured by scanline through H.
+    (BBox of I/l is inflated by italic slant and by serifed I.1.)"""
+    polys = flatten(ufo["H"])
+    y = 300.0
+    xs = []
+    for poly in polys:
+        for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
+            if (y0 <= y < y1) or (y1 <= y < y0):
+                xs.append(x0 + (y - y0) * (x1 - x0) / (y1 - y0))
+    xs.sort()
+    return (xs[1] - xs[0]) if len(xs) >= 2 else 190
 
 
 def make_slashed_seven(ufo, shear):
@@ -347,17 +389,43 @@ def make_slashed_seven(ufo, shear):
 
 
 def make_invisible_zero(ufo, shear, base_name="zero"):
-    g = clone_glyph(ufo[base_name], "zero.invisibleslash")
-    b = glyph_bounds(g)
-    cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-    band = rotated_rect(cx, cy, 2200, 140, 57, shear)
-    # temporary glyph holding the band contour
+    """Invisible-slash zero modelled directly on Inter's visible
+    slash zero: extract the slash shape as (zero.slash - zero),
+    fit its axis/width/centre, extend that exact band through the
+    ring, and subtract it from the plain zero. Same angle, position
+    and width as the ink slash -- just negative space."""
     from ufoLib2.objects import Glyph as UFO2Glyph
+    mgr = BooleanOperationManager()
+    slash_only = UFO2Glyph("slashonly")
+    mgr.difference(list(ufo["zero.slash"].contours),
+                   list(ufo[base_name].contours), slash_only.getPointPen())
+    pts = [pt for poly in flatten(slash_only) for pt in poly]
+    cx = sum(q[0] for q in pts) / len(pts)
+    cy = sum(q[1] for q in pts) / len(pts)
+    sxx = sum((q[0]-cx)**2 for q in pts)
+    syy = sum((q[1]-cy)**2 for q in pts)
+    sxy = sum((q[0]-cx)*(q[1]-cy) for q in pts)
+    theta = 0.5 * math.atan2(2*sxy, sxx-syy)
+    # principal axis: choose the eigenvector with larger variance
+    ux, uy = math.cos(theta), math.sin(theta)
+    if sxx*ux*ux + 2*sxy*ux*uy + syy*uy*uy < \
+            sxx*uy*uy - 2*sxy*ux*uy + syy*ux*ux:
+        ux, uy = -uy, ux
+    vx, vy = -uy, ux
+    proj_u = [(q[0]-cx)*ux + (q[1]-cy)*uy for q in pts]
+    proj_v = [(q[0]-cx)*vx + (q[1]-cy)*vy for q in pts]
+    width = max(proj_v) - min(proj_v)
+    mid_v = (max(proj_v) + min(proj_v)) / 2
+    bcx, bcy = cx + vx*mid_v, cy + vy*mid_v
+    length = 2600
+    band = [(bcx + su*length/2*ux + sv*width/2*vx,
+             bcy + su*length/2*uy + sv*width/2*vy)
+            for su, sv in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
+    g = clone_glyph(ufo[base_name], "zero.invisibleslash")
     tmp = UFO2Glyph("band")
     add_polygon(tmp, band)
     contours = list(g.contours)
     g.clearContours()
-    mgr = BooleanOperationManager()
     mgr.difference(contours, list(tmp.contours), g.getPointPen())
     return g
 
@@ -378,20 +446,69 @@ def add_alternates(ufo, shear):
 BOX_RANGES = [(0x2500, 0x259F)]
 
 
+# Inter's own disambiguation forms (ss02/cv05/cv08), made default in
+# Mono so I/l/1 are distinct in Inter's design language: tailed l,
+# serifed I. Accented variants included.
+DISAMBIGUATE = (
+    [(b, b + ".ss02") for b in
+     ["l", "lslash", "lbar", "lmidtilde", "lbelt", "ldot", "lacute",
+      "lcommaaccent", "lcaron", "ldotbelow", "ldotbelowmacron",
+      "llinebelow", "lcircumflexbelow"]] +
+    [(b, b + ".1") for b in
+     ["I", "Idieresis", "Idieresisacute", "Istroke", "Itildebelow",
+      "Igrave", "Iacute", "Icircumflex", "Itilde", "Imacron", "Ibreve",
+      "Iogonek", "Idotaccent", "Icaron", "Idblgrave", "Iinvertedbreve",
+      "Ihookabove", "Idotbelow", "Yi-cy"]]
+)
+
+
+def apply_disambiguation(ufo):
+    for base, alt in DISAMBIGUATE:
+        if base in ufo and alt in ufo:
+            g = ufo[base]
+            g.clearContours()
+            for c in ufo[alt].contours:
+                g.appendContour(copy.deepcopy(c))
+
+
+def enlarge_dot(g, factor=1.22):
+    """i/j: slightly larger dot so it reads at mono sizes."""
+    for c in g.contours:
+        ys = [p.y for p in c.points]
+        if min(ys) > 1200:
+            xs = [p.x for p in c.points]
+            cx, cy = (min(xs)+max(xs))/2, (min(ys)+max(ys))/2
+            for p in c.points:
+                p.x = cx + (p.x-cx)*factor
+                p.y = cy + (p.y-cy)*factor
+
+
 def fit_mono(ufo, shear=0.0):
-    stem = stem_width(ufo)
+    stem = stem_width(ufo)  # plain I stem; measure before serifed I.1
+    apply_disambiguation(ufo)
     for g in list(ufo):
         name = g.name
         if g.width == 0 and g.contours:
             continue  # combining marks: keep advance 0, keep position
-        if name == "W" and not shear:
+        if name == "W":
             redraw_W(g, stem, 1490, shear); g.width = CELL; continue
-        if name == "w" and not shear:
+        if name == "w":
             redraw_W(g, stem, 1118, shear); g.width = CELL; continue
+        if name in ("i", "j"):
+            enlarge_dot(g)
+            if name == "j":
+                for c in g.contours:
+                    for p in c.points:
+                        if p.y < 0 and p.x < 200:
+                            p.x -= 70
         if name in ("t",):
-            widen_crossbar(g, 980, 1240, 150, 150)
+            widen_crossbar(g, 900, 1200, 240, 240)
+            for c in g.contours:
+                for p in c.points:
+                    if p.y < 220 and p.x > 400:
+                        p.x += 90
         elif name in ("f",):
-            widen_crossbar(g, 980, 1240, 60, 190)
+            widen_crossbar(g, 900, 1200, 100, 270)
         elif name in ("r",):
             widen_shoulder(g)
         elif name in ("hyphen", "underscore", "equal", "plus",
@@ -520,9 +637,13 @@ def _dash(g, horizontal, count, t):
 
 
 def _arc(g, vertical, horizontal, light):
-    """Rounded corner: vertical = UP/DOWN arm, horizontal = LEFT/RIGHT."""
-    R = 400
-    # straight stubs
+    """Rounded corner as a bent tube: fillet centre offset from the
+    arm intersection, arc tangent to both arms, stubs overlapping
+    the tube ends so joints never detach."""
+    R = 340
+    sx = 1 if horizontal == "RIGHT" else -1
+    sy = 1 if vertical == "UP" else -1
+    # stubs
     if horizontal == "RIGHT":
         _rect(g, CX + R, CY - light/2, CELL, CY + light/2)
     else:
@@ -531,18 +652,25 @@ def _arc(g, vertical, horizontal, light):
         _rect(g, CX - light/2, DESC, CX + light/2, CY - R)
     else:
         _rect(g, CX - light/2, CY + R, CX + light/2, ASC)
-    # quarter annulus centred on (CX, CY)
-    sx = 1 if horizontal == "RIGHT" else -1
-    sy = 1 if vertical == "UP" else -1
+    # tube: annulus sector centred at (CX+sx*R, CY+sy*R), from the
+    # horizontal tangent point to the vertical tangent point
+    ccx, ccy = CX + sx * R, CY + sy * R
+    a0 = math.atan2(-sy, 0)          # horizontal tangent
+    a1 = math.atan2(0, -sx)          # vertical tangent
+    # walk the short way (quarter turn) from a0 to a1
+    while a1 - a0 > math.pi:
+        a1 -= 2 * math.pi
+    while a1 - a0 < -math.pi:
+        a1 += 2 * math.pi
     pts = []
-    for i in range(13):
-        a = (i / 12) * math.pi / 2
-        pts.append((CX + sx * (R + light/2) * math.cos(a),
-                    CY + sy * (R + light/2) * math.sin(a)))
-    for i in range(12, -1, -1):
-        a = (i / 12) * math.pi / 2
-        pts.append((CX + sx * (R - light/2) * math.cos(a),
-                    CY + sy * (R - light/2) * math.sin(a)))
+    for i in range(17):
+        a = a0 + (a1 - a0) * i / 16
+        pts.append((ccx + (R + light/2) * math.cos(a),
+                    ccy + (R + light/2) * math.sin(a)))
+    for i in range(16, -1, -1):
+        a = a0 + (a1 - a0) * i / 16
+        pts.append((ccx + (R - light/2) * math.cos(a),
+                    ccy + (R - light/2) * math.sin(a)))
     pen = g.getPen(); pen.moveTo(pts[0])
     for p in pts[1:]:
         pen.lineTo(p)
@@ -632,11 +760,11 @@ def add_box_block_braille(ufo, bold):
                 y0 = CY if q[0] == "U" else DESC
                 _rect(g, x0, y0, x0 + CX, y0 + H / 2)
     # --- Braille U+2800-28FF
-    rows_y = [1450, 1000, 550, 100]
-    cols_x = [CX - 270, CX + 270]
+    rows_y = [1500, 1060, 620, 180]
+    cols_x = [CX - 305, CX + 305]
     bits = [(0, 0, 0x01), (0, 1, 0x02), (0, 2, 0x04), (1, 0, 0x08),
             (1, 1, 0x10), (1, 2, 0x20), (0, 3, 0x40), (1, 3, 0x80)]
-    r = 165 if bold else 150
+    r = 205 if bold else 190
     for cp in range(0x2800, 0x2900):
         g = _new_glyph(ufo, cp)
         for col, row, bit in bits:
@@ -912,23 +1040,30 @@ def add_legacy_computing(ufo, bold):
             body = name.replace("BOX DRAWINGS LIGHT DIAGONAL ", "")
             for chain in body.split(" AND "):
                 _stroke_polyline(g, chain.split(" TO "), light)
-    # segmented digits 1FBF0-1FBF9 (seven-segment, Inter stem weight)
+    # segmented digits 1FBF0-1FBF9: seven-segment polygons with
+    # pointed ends and gaps between segments, Inter stem weight
     segs = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd",
             "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc",
             "8": "abcdefg", "9": "abfgcd"}
-    t = light * 1.15
-    x0, x1, y0, y1 = 300, CELL - 300, 60, 1430
+    t = light * 1.05
+    gap = 34
+    x0, x1, y0, y1 = 230, CELL - 230, 30, 1460
     ym = (y0 + y1) / 2
-    seg_rects = {
-        "a": (x0, y1 - t, x1, y1), "g": (x0, ym - t/2, x1, ym + t/2),
-        "d": (x0, y0, x1, y0 + t),
-        "f": (x0, ym, x0 + t, y1), "b": (x1 - t, ym, x1, y1),
-        "e": (x0, y0, x0 + t, ym), "c": (x1 - t, y0, x1, ym),
+    def hseg(y):
+        return [(x0+gap, y), (x0+gap+t/2, y+t/2), (x1-gap-t/2, y+t/2),
+                (x1-gap, y), (x1-gap-t/2, y-t/2), (x0+gap+t/2, y-t/2)]
+    def vseg(x, ya, yb):
+        return [(x, ya+gap), (x+t/2, ya+gap+t/2), (x+t/2, yb-gap-t/2),
+                (x, yb-gap), (x-t/2, yb-gap-t/2), (x-t/2, ya+gap+t/2)]
+    seg_polys = {
+        "a": hseg(y1 - t/2), "g": hseg(ym), "d": hseg(y0 + t/2),
+        "f": vseg(x0 + t/2, ym, y1), "b": vseg(x1 - t/2, ym, y1),
+        "e": vseg(x0 + t/2, y0, ym), "c": vseg(x1 - t/2, y0, ym),
     }
     for i in range(10):
         g = _new_glyph(ufo, 0x1FBF0 + i)
-        for s in segs[str(i)]:
-            _rect(g, *seg_rects[s])
+        for sg in segs[str(i)]:
+            add_polygon(g, seg_polys[sg])
 
 
 def _stroke_polyline(g, names, light):
